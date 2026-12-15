@@ -169,10 +169,10 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-semibold text-slate-100">
-                  タイミングリング表示
+                  3D タイミングリング表示
                 </p>
                 <p className="text-xs text-slate-400">
-                  理想打点の収束ガイドを表示
+                  ボール上の収束リングを併用（下部バーは常時表示）
                 </p>
               </div>
               <button

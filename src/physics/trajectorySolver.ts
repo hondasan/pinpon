@@ -1,4 +1,4 @@
-import type { HitJudgment, PlayerSide, RacketSide, Vec3Tuple } from '../types/game';
+import type { HitJudgment, PlayerSide, RacketSide, ShotType, Vec3Tuple } from '../types/game';
 import {
   BALL_RADIUS,
   NET_HEIGHT,
@@ -34,6 +34,7 @@ export interface SolvedShot {
   vel: Vec3Tuple;
   omega: Vec3Tuple;
   target: [number, number];
+  shotType: ShotType;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -146,8 +147,7 @@ export function solveReturnShot(params: SolveReturnParams): SolvedShot {
     strikerSide,
     judgment,
     rallyCount,
-    racketSide,
-    timingOffset,
+    timingOffset: _timingOffset,
     seed,
   } = params;
 
@@ -163,54 +163,58 @@ export function solveReturnShot(params: SolveReturnParams): SolvedShot {
   let desiredClearance = 0.05;
   let omega: Vec3Tuple = [0, 0, 0];
   let spinResidualRatio = 0;
+  let shotType: ShotType = 'GOOD';
 
   if (judgment === 'PERFECT') {
-    // 強ドライブ / スマッシュ：エンドライン際へ高速・強トップスピン
+    // DRIVE：エンドライン際へ高速・強トップスピン
+    shotType = 'DRIVE';
     const cornerSign = pos[0] >= 0 ? -1 : 1;
     const crossBias = r1 < 0.72 ? cornerSign : -cornerSign;
     targetX = crossBias * (0.42 + r2 * 0.21);
-    targetZ = dirZ * (1.06 + r1 * 0.19);
-    flightTime = clamp(0.29 - rallyBoost - r2 * 0.02, 0.23, 0.30);
-    desiredClearance = 0.032;
+    targetZ = dirZ * (1.08 + r1 * 0.17);
+    flightTime = clamp(0.28 - rallyBoost - r2 * 0.02, 0.22, 0.29);
+    desiredClearance = 0.030;
 
-    const topSpin = 88 + r1 * 32; // 88..120 rad/s
-    const sideSpin = -crossBias * (12 + r2 * 16);
+    const topSpin = 105 + r1 * 30; // 105..135 rad/s
+    const sideSpin = -crossBias * (14 + r2 * 16);
     omega = [dirZ * topSpin, sideSpin, 0];
     spinResidualRatio = 0;
   } else if (judgment === 'EARLY') {
-    // カウンター引っ張り（クロス狙い・強めサイド＋トップスピン）
-    const crossDir =
-      racketSide === 'FOREHAND' ? -strikerSide : strikerSide;
-    targetX = crossDir * (0.36 + r1 * 0.24);
-    targetZ = dirZ * (0.88 + r2 * 0.24);
-    flightTime = clamp(0.34 - rallyBoost * 0.6 + r1 * 0.03, 0.29, 0.38);
-    desiredClearance = 0.05;
+    // CROSS TOP：クロス引っ張り・強トップ＋強サイドスピン
+    shotType = 'CROSS_TOP';
+    const crossDir = pos[0] >= 0 ? -1 : 1;
+    targetX = crossDir * (0.44 + r1 * 0.20);
+    targetZ = dirZ * (0.90 + r2 * 0.22);
+    flightTime = clamp(0.33 - rallyBoost * 0.6 + r1 * 0.02, 0.28, 0.36);
+    desiredClearance = 0.048;
 
-    const topSpin = 55 + r2 * 25;
-    const sideSpin = crossDir * (40 + r1 * 25);
+    const topSpin = 90 + r2 * 25; // 90..115 rad/s
+    const sideSpin = crossDir * (50 + r1 * 20); // 50..70 rad/s
     omega = [dirZ * topSpin, sideSpin, 0];
-    spinResidualRatio = clamp(0.10 + Math.abs(timingOffset) * 0.6, 0.12, 0.18);
+    spinResidualRatio = 0.04;
   } else if (judgment === 'LATE') {
-    // 流し打ち（ストレート狙い・カット気味弱バックスピン）
-    const straightX = clamp(pos[0] * 0.85, -0.56, 0.56);
-    targetX = straightX + (r1 - 0.5) * 0.18;
-    targetZ = dirZ * (0.76 + r2 * 0.28);
-    flightTime = clamp(0.41 + r1 * 0.05, 0.37, 0.48);
-    desiredClearance = 0.075;
+    // SLICE：ストレート流し・強バックスピン（低く滑空して急ブレーキ）
+    shotType = 'SLICE';
+    const straightSign = pos[0] >= 0 ? 1 : -1;
+    targetX = clamp(pos[0] * 0.92 + straightSign * 0.08, -0.60, 0.60);
+    targetZ = dirZ * (0.74 + r2 * 0.26);
+    flightTime = clamp(0.42 + r1 * 0.05, 0.39, 0.48);
+    desiredClearance = 0.065;
 
-    const backSpin = 28 + r2 * 26;
-    const sideSpin = (r1 - 0.5) * 28;
+    const backSpin = 95 + r2 * 30; // 95..125 rad/s
+    const sideSpin = (r1 - 0.5) * 20;
     omega = [-dirZ * backSpin, sideSpin, 0];
-    spinResidualRatio = clamp(0.12 + Math.abs(timingOffset) * 0.6, 0.12, 0.20);
+    spinResidualRatio = 0.04;
   } else {
-    // GOOD: チャンスボール（中央寄りの浮き球）
+    // GOOD: チャンスボール（中央寄りの安全な浮き球）
+    shotType = 'GOOD';
     targetX = clamp(-pos[0] * 0.18 + (r1 - 0.5) * 0.24, -0.26, 0.26);
     targetZ = dirZ * (0.62 + r2 * 0.24);
     flightTime = 0.50 + r1 * 0.07;
     desiredClearance = 0.14;
 
     omega = [dirZ * (10 + r2 * 14), (r1 - 0.5) * 12, 0];
-    spinResidualRatio = 0.22;
+    spinResidualRatio = 0.10;
   }
 
   targetX = clamp(targetX, -(TABLE_HALF_WIDTH - 0.07), TABLE_HALF_WIDTH - 0.07);
@@ -265,6 +269,7 @@ export function solveReturnShot(params: SolveReturnParams): SolvedShot {
     vel: finalVel,
     omega: finalOmega,
     target: [targetX, targetZ],
+    shotType,
   };
 }
 
@@ -338,30 +343,35 @@ export function solveServeShot(params: SolveServeParams): SolvedShot {
   let ownBounceZ = strikerSide * 0.95;
   let t1 = 0.165;
   let omega: Vec3Tuple = [0, 0, 0];
+  let shotType: ShotType = 'GOOD';
 
   if (judgment === 'PERFECT') {
-    // 高速ロングサーブ
-    targetX2 = (r1 > 0.5 ? 1 : -1) * (0.32 + r2 * 0.24);
-    targetZ2 = dirZ * (1.05 + r1 * 0.16);
-    ownBounceZ = strikerSide * 1.02;
-    t1 = 0.145;
-    omega = [dirZ * 65, (r1 > 0.5 ? -1 : 1) * 35, 0];
+    // LONG DRIVE：高速ロングサーブ
+    shotType = 'DRIVE';
+    targetX2 = (r1 > 0.5 ? 1 : -1) * (0.34 + r2 * 0.24);
+    targetZ2 = dirZ * (1.08 + r1 * 0.14);
+    ownBounceZ = strikerSide * 1.04;
+    t1 = 0.142;
+    omega = [dirZ * 72, (r1 > 0.5 ? -1 : 1) * 35, 0];
   } else if (judgment === 'EARLY') {
-    // クロス・サイドスピンサーブ
-    targetX2 = (pos[0] >= 0 ? -1 : 1) * (0.34 + r1 * 0.22);
-    targetZ2 = dirZ * (0.82 + r2 * 0.24);
+    // CROSS SERVE：クロス横回転サーブ
+    shotType = 'CROSS_TOP';
+    targetX2 = (pos[0] >= 0 ? -1 : 1) * (0.38 + r1 * 0.22);
+    targetZ2 = dirZ * (0.84 + r2 * 0.22);
     ownBounceZ = strikerSide * 0.92;
-    t1 = 0.165;
-    omega = [dirZ * 35, (pos[0] >= 0 ? 1 : -1) * 65, 0];
+    t1 = 0.162;
+    omega = [dirZ * 48, (pos[0] >= 0 ? 1 : -1) * 75, 0];
   } else if (judgment === 'LATE') {
-    // 下回転ショートサーブ
-    targetX2 = (r1 - 0.5) * 0.5;
-    targetZ2 = dirZ * (0.50 + r2 * 0.20);
+    // SHORT SLICE：下回転ショートサーブ
+    shotType = 'SLICE';
+    targetX2 = (r1 - 0.5) * 0.45;
+    targetZ2 = dirZ * (0.48 + r2 * 0.18);
     ownBounceZ = strikerSide * 0.78;
     t1 = 0.185;
-    omega = [-dirZ * 75, (r2 - 0.5) * 25, 0];
+    omega = [-dirZ * (95 + r2 * 20), (r2 - 0.5) * 20, 0];
   } else {
     // GOOD: 安全ミディアムサーブ
+    shotType = 'GOOD';
     targetX2 = (r1 - 0.5) * 0.4;
     targetZ2 = dirZ * (0.78 + r2 * 0.22);
     ownBounceZ = strikerSide * 0.88;
@@ -425,5 +435,6 @@ export function solveServeShot(params: SolveServeParams): SolvedShot {
     vel: [vx, vy, vz],
     omega,
     target: [targetX2, targetZ2],
+    shotType,
   };
 }

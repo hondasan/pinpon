@@ -7,6 +7,7 @@ import type {
   HudSnapshot,
   PlayerSide,
   PopupEvent,
+  TimingMeterState,
 } from './types/game';
 import type { ConnectionState } from './types/network';
 import { LobbyOverlay } from './ui/LobbyOverlay';
@@ -68,7 +69,24 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
 
+    // 招待 URL (?room=TT-XXXX) アクセス時は自動で入室試行
+    let autoJoinTimer: number | null = null;
+    if (initialJoinCode) {
+      autoJoinTimer = window.setTimeout(() => {
+        pendingOnlineRef.current = { side: -1, gamesToWin: 1 };
+        void ctrl.joinOnlineRoom(initialJoinCode).catch((err: unknown) => {
+          pendingOnlineRef.current = null;
+          setConnError(
+            err instanceof Error ? err.message : '参加に失敗しました',
+          );
+        });
+      }, 120);
+    }
+
     return () => {
+      if (autoJoinTimer !== null) {
+        clearTimeout(autoJoinTimer);
+      }
       window.removeEventListener('keydown', onKeyDown);
       unsubHud();
       unsubPopup();
@@ -76,7 +94,7 @@ export const App: React.FC = () => {
       ctrl.dispose();
       controllerRef.current = null;
     };
-  }, []);
+  }, [initialJoinCode]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -132,6 +150,11 @@ export const App: React.FC = () => {
     controllerRef.current?.p2p.destroy();
   };
 
+  const subscribeTimingMeter = (cb: (state: TimingMeterState) => void) => {
+    if (!controllerRef.current) return () => {};
+    return controllerRef.current.onTimingMeter(cb);
+  };
+
   const isLobby = !hud || hud.mode === 'DEMO' || hud.phase === 'LOBBY';
   const isMatchOver = hud && hud.mode !== 'DEMO' && hud.phase === 'MATCH_OVER';
 
@@ -163,6 +186,7 @@ export const App: React.FC = () => {
           hud={hud}
           popup={popup}
           settings={settings}
+          subscribeTimingMeter={subscribeTimingMeter}
           onToggleSound={() =>
             handleUpdateSettings({ soundEnabled: !settings.soundEnabled })
           }

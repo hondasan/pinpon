@@ -8,6 +8,10 @@ export type QualityLevel = 'HIGH' | 'LOW';
 
 export type HitJudgment = 'PERFECT' | 'EARLY' | 'LATE' | 'GOOD' | 'MISS';
 
+export type ShotType = 'DRIVE' | 'CROSS_TOP' | 'SLICE' | 'GOOD';
+
+export type NetworkQuality = 'EXCELLENT' | 'GOOD' | 'FAIR' | 'POOR';
+
 export type RacketSide = 'FOREHAND' | 'BACKHAND';
 
 export type MatchPhase =
@@ -57,21 +61,36 @@ export interface HudSnapshot {
   isDeuce: boolean;
   isMatchPoint: boolean;
   pingMs: number | null;
+  networkQuality: NetworkQuality | null;
+  activeTransport: 'PEERJS' | 'TRYSTERO' | null;
   isConnected: boolean;
+  isReconnecting: boolean;
   isPaused: boolean;
   canLocalSwing: boolean;
   hasSwungOnce: boolean;
   stats: MatchStats;
   matchWinner: PlayerSide | null;
+  lastScorer: PlayerSide | null;
+  scorePulseSeq: number;
   lastPointWinner: PlayerSide | null;
   lastPointReason: PointReason | null;
   rematchState: RematchState;
+}
+
+export interface TimingMeterState {
+  visible: boolean;
+  /** -1.0 (早すぎ) .. 0 (ジャスト) .. +1.0 (遅すぎ) */
+  normalizedPos: number;
+  isServe: boolean;
+  incomingShot: ShotType | null;
+  highPingAssist: boolean;
 }
 
 export type PopupVariant =
   | 'PERFECT'
   | 'EARLY'
   | 'LATE'
+  | 'SLICE'
   | 'GOOD'
   | 'MISS'
   | 'EDGE'

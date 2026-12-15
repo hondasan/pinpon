@@ -243,7 +243,7 @@ describe('弾道ソルバー & タイミング判定', () => {
     }
   });
 
-  it('タイミング判定閾値 (45ms / 110ms / 180ms) とルームコード正規化が正しい', () => {
+  it('タイミング判定閾値 (42ms / 115ms / 180ms) とルームコード正規化が正しい', () => {
     expect(evaluateTiming(1.04, 1.0).judgment).toBe('PERFECT');
     expect(evaluateTiming(0.92, 1.0).judgment).toBe('EARLY');
     expect(evaluateTiming(1.09, 1.0).judgment).toBe('LATE');
@@ -253,5 +253,58 @@ describe('弾道ソルバー & タイミング判定', () => {
     expect(normalizeRoomCode('4k9a')).toBe('TT-4K9A');
     expect(normalizeRoomCode('tt-4k9a')).toBe('TT-4K9A');
     expect(normalizeRoomCode('ab')).toBe('');
+  });
+
+  it('CROSS_TOP と SLICE で左右コースとバウンド後速度に明確な差が出る', () => {
+    const startPos: [number, number, number] = [0.42, 0.22, 1.45];
+
+    const crossShot = solveReturnShot({
+      pos: startPos,
+      incomingOmega: [0, 0, 0],
+      strikerSide: 1,
+      judgment: 'EARLY',
+      rallyCount: 2,
+      racketSide: 'FOREHAND',
+      timingOffset: -0.07,
+      seed: 10,
+    });
+    expect(crossShot.shotType).toBe('CROSS_TOP');
+
+    const sliceShot = solveReturnShot({
+      pos: startPos,
+      incomingOmega: [0, 0, 0],
+      strikerSide: 1,
+      judgment: 'LATE',
+      rallyCount: 2,
+      racketSide: 'FOREHAND',
+      timingOffset: 0.07,
+      seed: 10,
+    });
+    expect(sliceShot.shotType).toBe('SLICE');
+
+    const crossSim: BallState = {
+      pos: [...startPos],
+      vel: [...crossShot.vel],
+      omega: [...crossShot.omega],
+      active: true,
+    };
+    const sliceSim: BallState = {
+      pos: [...startPos],
+      vel: [...sliceShot.vel],
+      omega: [...sliceShot.omega],
+      active: true,
+    };
+
+    const crossRes = simulateUntilBounceOrEnd(crossSim);
+    const sliceRes = simulateUntilBounceOrEnd(sliceSim);
+
+    // 右側(+X)から打つと CROSS_TOP は左コート(-X)、SLICE は右ストレート(+X)へ着弾する
+    expect(crossRes.bounces[0].x).toBeLessThan(-0.2);
+    expect(sliceRes.bounces[0].x).toBeGreaterThan(0.15);
+
+    // SLICE のバウンド後前進速度は CROSS_TOP より遅い（急ブレーキ効果）
+    const speedAfterCross = Math.abs(crossSim.vel[2]);
+    const speedAfterSlice = Math.abs(sliceSim.vel[2]);
+    expect(speedAfterSlice).toBeLessThan(speedAfterCross);
   });
 });

@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
+  Loader2,
   LogOut,
   Pause,
   Play,
@@ -7,36 +8,110 @@ import {
   VolumeX,
   Wifi,
 } from 'lucide-react';
-import type { GameSettings, HudSnapshot, PopupEvent } from '../types/game';
+import type {
+  GameSettings,
+  HudSnapshot,
+  PopupEvent,
+  TimingMeterState,
+} from '../types/game';
 
 interface MatchHudProps {
   hud: HudSnapshot;
   popup: PopupEvent | null;
   settings: GameSettings;
+  subscribeTimingMeter: (cb: (state: TimingMeterState) => void) => () => void;
   onToggleSound: () => void;
   onTogglePause: () => void;
   onExit: () => void;
 }
 
 const POPUP_COLORS: Record<PopupEvent['variant'], string> = {
-  PERFECT: 'text-amber-300 drop-shadow-[0_0_16px_rgba(251,191,36,0.9)]',
-  EARLY: 'text-cyan-300 drop-shadow-[0_0_12px_rgba(34,211,238,0.7)]',
-  LATE: 'text-sky-300 drop-shadow-[0_0_12px_rgba(56,189,248,0.7)]',
-  GOOD: 'text-slate-100 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]',
-  MISS: 'text-rose-400 drop-shadow-[0_0_10px_rgba(244,63,94,0.7)]',
-  EDGE: 'text-orange-400 drop-shadow-[0_0_14px_rgba(251,146,60,0.85)]',
-  NET: 'text-teal-300 drop-shadow-[0_0_12px_rgba(45,212,191,0.75)]',
-  INFO: 'text-indigo-200 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]',
+  PERFECT:
+    'border-amber-400/50 bg-amber-500/15 text-amber-300 shadow-[0_0_18px_rgba(251,191,36,0.35)]',
+  EARLY:
+    'border-cyan-400/50 bg-cyan-500/15 text-cyan-300 shadow-[0_0_14px_rgba(34,211,238,0.28)]',
+  LATE: 'border-sky-400/50 bg-sky-500/15 text-sky-300',
+  SLICE:
+    'border-emerald-400/50 bg-emerald-500/15 text-emerald-300 shadow-[0_0_14px_rgba(52,211,153,0.28)]',
+  GOOD: 'border-white/25 bg-slate-900/75 text-slate-100',
+  MISS: 'border-rose-400/45 bg-rose-500/15 text-rose-300',
+  EDGE: 'border-orange-400/55 bg-orange-500/20 text-orange-300',
+  NET: 'border-teal-400/50 bg-teal-500/15 text-teal-300',
+  INFO: 'border-white/20 bg-slate-950/75 text-slate-200',
 };
+
+const SHOT_LABEL_MAP = {
+  DRIVE: 'INCOMING: DRIVE',
+  CROSS_TOP: 'INCOMING: CROSS TOP',
+  SLICE: 'INCOMING: SLICE',
+  GOOD: 'INCOMING: CHANCE',
+} as const;
 
 export const MatchHud: React.FC<MatchHudProps> = ({
   hud,
   popup,
   settings,
+  subscribeTimingMeter,
   onToggleSound,
   onTogglePause,
   onExit,
 }) => {
+  const meterContainerRef = useRef<HTMLDivElement | null>(null);
+  const meterCursorRef = useRef<HTMLDivElement | null>(null);
+  const leftZoneLabelRef = useRef<HTMLSpanElement | null>(null);
+  const midZoneLabelRef = useRef<HTMLSpanElement | null>(null);
+  const rightZoneLabelRef = useRef<HTMLSpanElement | null>(null);
+  const incomingTagRef = useRef<HTMLSpanElement | null>(null);
+  const lagAssistRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    return subscribeTimingMeter((state) => {
+      const container = meterContainerRef.current;
+      const cursor = meterCursorRef.current;
+      if (!container || !cursor) return;
+
+      if (!state.visible) {
+        container.style.opacity = '0';
+        container.style.transform = 'translateY(6px)';
+        return;
+      }
+
+      container.style.opacity = '1';
+      container.style.transform = 'translateY(0px)';
+
+      // -1.0 .. +1.0 を 0% .. 100% へマッピング
+      const pct = Math.max(0, Math.min(100, (state.normalizedPos + 1) * 50));
+      cursor.style.left = `${pct}%`;
+
+      if (leftZoneLabelRef.current && midZoneLabelRef.current && rightZoneLabelRef.current) {
+        if (state.isServe) {
+          leftZoneLabelRef.current.textContent = 'CROSS';
+          midZoneLabelRef.current.textContent = 'LONG';
+          rightZoneLabelRef.current.textContent = 'SHORT';
+        } else {
+          leftZoneLabelRef.current.textContent = 'CROSS TOP';
+          midZoneLabelRef.current.textContent = 'DRIVE';
+          rightZoneLabelRef.current.textContent = 'SLICE';
+        }
+      }
+
+      if (incomingTagRef.current) {
+        if (!state.isServe && state.incomingShot) {
+          incomingTagRef.current.textContent = SHOT_LABEL_MAP[state.incomingShot];
+          incomingTagRef.current.style.display = 'inline-block';
+        } else {
+          incomingTagRef.current.style.display = 'none';
+        }
+      }
+
+      if (lagAssistRef.current) {
+        lagAssistRef.current.style.display = state.highPingAssist
+          ? 'inline-block'
+          : 'none';
+      }
+    });
+  }, [subscribeTimingMeter]);
+
   const localIdx = hud.localSide === 1 ? 0 : 1;
   const oppIdx = localIdx === 0 ? 1 : 0;
 
@@ -46,14 +121,19 @@ export const MatchHud: React.FC<MatchHudProps> = ({
   const oppGames = hud.games[oppIdx];
   const localServing = hud.server === hud.localSide;
 
+  const localScoredLast = hud.lastScorer === hud.localSide;
+  const oppScoredLast = hud.lastScorer !== null && hud.lastScorer !== hud.localSide;
+
   const pingColor =
-    hud.pingMs === null
-      ? 'text-slate-400'
-      : hud.pingMs < 60
-        ? 'text-emerald-400'
-        : hud.pingMs < 120
+    hud.networkQuality === 'EXCELLENT'
+      ? 'text-emerald-400'
+      : hud.networkQuality === 'GOOD'
+        ? 'text-sky-400'
+        : hud.networkQuality === 'FAIR'
           ? 'text-amber-400'
-          : 'text-rose-400';
+          : hud.networkQuality === 'POOR'
+            ? 'text-rose-400'
+            : 'text-slate-400';
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-5">
@@ -89,7 +169,12 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                   {localGames}
                 </span>
               )}
-              <span className="min-w-[26px] text-right font-mono text-xl font-black text-white sm:text-2xl">
+              <span
+                key={`local-${localScoredLast ? hud.scorePulseSeq : 0}`}
+                className={`min-w-[26px] text-right font-mono text-xl font-black text-white sm:text-2xl ${
+                  localScoredLast ? 'animate-score-pop' : ''
+                }`}
+              >
                 {localScore}
               </span>
             </div>
@@ -98,7 +183,12 @@ export const MatchHud: React.FC<MatchHudProps> = ({
 
             {/* OPPONENT */}
             <div className="flex items-center gap-2 px-3 py-1.5 sm:px-4">
-              <span className="min-w-[26px] text-left font-mono text-xl font-black text-white sm:text-2xl">
+              <span
+                key={`opp-${oppScoredLast ? hud.scorePulseSeq : 0}`}
+                className={`min-w-[26px] text-left font-mono text-xl font-black text-white sm:text-2xl ${
+                  oppScoredLast ? 'animate-score-pop' : ''
+                }`}
+              >
                 {oppScore}
               </span>
               {hud.gamesToWin > 1 && (
@@ -124,6 +214,13 @@ export const MatchHud: React.FC<MatchHudProps> = ({
               {hud.isMatchPoint ? 'MATCH POINT' : 'DEUCE'}
             </div>
           )}
+
+          {hud.isReconnecting && (
+            <div className="flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-0.5 text-[10px] font-bold text-amber-300 ring-1 ring-amber-400/40">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              再接続中...
+            </div>
+          )}
         </div>
 
         {/* 右上：Ping + ミュート + ポーズ/退出 */}
@@ -133,12 +230,17 @@ export const MatchHud: React.FC<MatchHudProps> = ({
         >
           {hud.mode === 'ONLINE' && (
             <div
-              className={`flex items-center gap-1 rounded-lg bg-slate-950/75 px-2.5 py-1.5 text-xs font-bold ring-1 ring-white/15 backdrop-blur-md ${pingColor}`}
+              className={`flex items-center gap-1.5 rounded-lg bg-slate-950/75 px-2.5 py-1.5 text-xs font-bold ring-1 ring-white/15 backdrop-blur-md ${pingColor}`}
             >
               <Wifi className="h-3.5 w-3.5" />
               <span className="font-mono">
                 {hud.pingMs !== null ? `${hud.pingMs}ms` : '--'}
               </span>
+              {hud.activeTransport && (
+                <span className="hidden rounded bg-white/10 px-1 text-[9px] text-slate-300 sm:inline">
+                  {hud.activeTransport === 'TRYSTERO' ? 'Relay' : 'P2P'}
+                </span>
+              )}
             </div>
           )}
 
@@ -181,22 +283,24 @@ export const MatchHud: React.FC<MatchHudProps> = ({
         </div>
       </div>
 
-      {/* 打球判定ポップアップ */}
+      {/* 打球球質＆ルール判定コンパクトバッジ（1点ごとのWINNERは出さない） */}
       {popup && (
         <div
           key={popup.id}
-          className="animate-popup-burst pointer-events-none fixed left-1/2 top-[30%] z-20 text-center"
+          className="animate-shot-badge pointer-events-none fixed left-1/2 top-[21%] z-20 text-center"
         >
           <div
-            className={`text-3xl font-black italic tracking-wider sm:text-5xl ${POPUP_COLORS[popup.variant]}`}
+            className={`inline-flex items-baseline gap-2 rounded-full border px-3.5 py-1 backdrop-blur-md ${POPUP_COLORS[popup.variant]}`}
           >
-            {popup.text}
+            <span className="text-sm font-black italic tracking-wider sm:text-base">
+              {popup.text}
+            </span>
+            {popup.subtext && (
+              <span className="font-mono text-[11px] font-bold text-white/90">
+                {popup.subtext}
+              </span>
+            )}
           </div>
-          {popup.subtext && (
-            <div className="mt-1 text-xs font-bold tracking-wide text-white/90 sm:text-sm">
-              {popup.subtext}
-            </div>
-          )}
         </div>
       )}
 
@@ -226,10 +330,55 @@ export const MatchHud: React.FC<MatchHudProps> = ({
         </div>
       )}
 
-      {/* 下部ガイド（初回操作前のみ薄く表示） */}
-      <div className="mb-2 flex justify-center">
+      {/* 下部中央：専用タイミングバー（60fps DOM直書き・自ターンのみ表示） */}
+      <div className="mb-1 flex flex-col items-center gap-1.5">
+        <div
+          ref={meterContainerRef}
+          className="w-full max-w-[340px] transition-[opacity,transform] duration-150 sm:max-w-[380px]"
+          style={{ opacity: 0, transform: 'translateY(6px)' }}
+        >
+          <div className="mb-1 flex items-center justify-between px-1 text-[10px] font-bold tracking-wider">
+            <span
+              ref={incomingTagRef}
+              className="rounded bg-slate-950/80 px-1.5 py-0.5 text-slate-300 ring-1 ring-white/10"
+              style={{ display: 'none' }}
+            />
+            <span
+              ref={lagAssistRef}
+              className="ml-auto rounded bg-amber-500/20 px-1.5 py-0.5 text-amber-300 ring-1 ring-amber-400/35"
+              style={{ display: 'none' }}
+            >
+              LAG ASSIST
+            </span>
+          </div>
+
+          {/* 色分け帯：[-180ms..-115 | -115..-42 CROSS TOP | -42..+42 DRIVE | +42..+115 SLICE | +115..+180] */}
+          <div className="relative h-5 w-full overflow-hidden rounded-full bg-slate-950/90 p-0.5 shadow-lg ring-1 ring-white/20 backdrop-blur-md">
+            <div className="flex h-full w-full overflow-hidden rounded-full">
+              <div className="h-full w-[18.06%] bg-slate-700/60" />
+              <div className="flex h-full w-[20.28%] items-center justify-center bg-cyan-500/45 text-[9px] font-black tracking-tight text-cyan-100">
+                <span ref={leftZoneLabelRef}>CROSS TOP</span>
+              </div>
+              <div className="flex h-full w-[23.32%] items-center justify-center bg-amber-400/60 text-[9px] font-black tracking-wide text-slate-950">
+                <span ref={midZoneLabelRef}>DRIVE</span>
+              </div>
+              <div className="flex h-full w-[20.28%] items-center justify-center bg-emerald-500/45 text-[9px] font-black tracking-tight text-emerald-100">
+                <span ref={rightZoneLabelRef}>SLICE</span>
+              </div>
+              <div className="h-full w-[18.06%] bg-slate-700/60" />
+            </div>
+
+            {/* 動くタイミングカーソル */}
+            <div
+              ref={meterCursorRef}
+              className="absolute top-0 bottom-0 w-1.5 -translate-x-1/2 rounded-full bg-white shadow-[0_0_10px_#ffffff]"
+              style={{ left: '50%' }}
+            />
+          </div>
+        </div>
+
         {!hud.hasSwungOnce && !hud.isPaused && (
-          <div className="rounded-full bg-slate-950/65 px-4 py-1.5 text-[11px] font-bold tracking-widest text-slate-200/85 ring-1 ring-white/10 backdrop-blur-sm">
+          <div className="rounded-full bg-slate-950/65 px-4 py-1 text-[11px] font-bold tracking-widest text-slate-200/85 ring-1 ring-white/10 backdrop-blur-sm">
             TAP / CLICK / SPACE TO SWING
           </div>
         )}

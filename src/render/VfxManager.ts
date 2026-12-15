@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { HitJudgment, Vec3Tuple } from '../types/game';
+import type { ShotType, Vec3Tuple } from '../types/game';
 
 interface SparkParticle {
   mesh: THREE.Mesh;
@@ -149,17 +149,19 @@ export class VfxManager {
     this.trailMesh.visible = false;
   }
 
-  public setShotStyle(judgment: Exclude<HitJudgment, 'MISS'>): void {
-    if (judgment === 'PERFECT') {
+  public setShotStyle(shotType: ShotType): void {
+    if (shotType === 'DRIVE') {
       // HDR ゴールド（Bloom が美しく反応）
       this.trailColor.setRGB(1.85, 1.25, 0.22);
       this.trailWidth = 0.025;
-    } else if (judgment === 'EARLY') {
-      this.trailColor.setRGB(0.25, 1.3, 1.65);
-      this.trailWidth = 0.020;
-    } else if (judgment === 'LATE') {
-      this.trailColor.setRGB(0.35, 0.78, 1.55);
-      this.trailWidth = 0.018;
+    } else if (shotType === 'CROSS_TOP') {
+      // シアン（クロストップスピン）
+      this.trailColor.setRGB(0.22, 1.35, 1.75);
+      this.trailWidth = 0.021;
+    } else if (shotType === 'SLICE') {
+      // エメラルド（鋭いスライス）
+      this.trailColor.setRGB(0.18, 1.45, 0.82);
+      this.trailWidth = 0.019;
     } else {
       this.trailColor.setRGB(0.85, 0.9, 1.0);
       this.trailWidth = 0.014;
@@ -173,16 +175,16 @@ export class VfxManager {
     }
   }
 
-  public spawnHitEffect(pos: Vec3Tuple, judgment: Exclude<HitJudgment, 'MISS'>): void {
-    const isPerfect = judgment === 'PERFECT';
-    const sparkCount = isPerfect ? 18 : judgment === 'GOOD' ? 5 : 10;
+  public spawnHitEffect(pos: Vec3Tuple, shotType: ShotType): void {
+    const isDrive = shotType === 'DRIVE';
+    const sparkCount = isDrive ? 18 : shotType === 'GOOD' ? 5 : 12;
     const color =
-      isPerfect
+      isDrive
         ? new THREE.Color(1.9, 1.3, 0.25)
-        : judgment === 'EARLY'
-          ? new THREE.Color(0.3, 1.4, 1.7)
-          : judgment === 'LATE'
-            ? new THREE.Color(0.4, 0.85, 1.6)
+        : shotType === 'CROSS_TOP'
+          ? new THREE.Color(0.25, 1.45, 1.8)
+          : shotType === 'SLICE'
+            ? new THREE.Color(0.2, 1.5, 0.85)
             : new THREE.Color(0.95, 0.95, 1.0);
 
     for (let i = 0; i < sparkCount; i++) {
@@ -196,7 +198,7 @@ export class VfxManager {
 
       const theta = Math.random() * Math.PI * 2;
       const phi = (Math.random() - 0.5) * Math.PI * 0.8;
-      const speed = (isPerfect ? 2.8 : 1.7) * (0.5 + Math.random() * 0.8);
+      const speed = (isDrive ? 2.8 : 1.8) * (0.5 + Math.random() * 0.8);
       const vel = new THREE.Vector3(
         Math.cos(theta) * Math.cos(phi) * speed,
         Math.sin(phi) * speed + 0.5,
@@ -207,7 +209,7 @@ export class VfxManager {
         mesh,
         vel,
         life: 0,
-        maxLife: isPerfect ? 0.32 : 0.22,
+        maxLife: isDrive ? 0.30 : 0.22,
       });
     }
 
@@ -215,18 +217,18 @@ export class VfxManager {
     this.spawnRing(
       pos,
       color,
-      isPerfect ? 0.28 : 0.20,
+      isDrive ? 0.26 : 0.20,
       0.5,
-      isPerfect ? 3.8 : 2.2,
+      isDrive ? 3.8 : 2.3,
       true,
     );
 
-    if (isPerfect) {
-      this.hitStopRemaining = 0.04; // 40ms ヒットストップ
-      this.shakeAmplitude = 0.032;
+    if (isDrive) {
+      this.hitStopRemaining = 0.035; // 35ms ヒットストップ
+      this.shakeAmplitude = 0.030;
       this.shakeTime = 0;
-    } else if (judgment === 'EARLY' || judgment === 'LATE') {
-      this.shakeAmplitude = Math.max(this.shakeAmplitude, 0.01);
+    } else if (shotType === 'CROSS_TOP' || shotType === 'SLICE') {
+      this.shakeAmplitude = Math.max(this.shakeAmplitude, 0.010);
       this.shakeTime = 0;
     }
   }

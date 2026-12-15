@@ -3,6 +3,7 @@ import type {
   PlayerSide,
   PointReason,
   RacketSide,
+  ShotType,
   Vec3Tuple,
 } from './game';
 
@@ -12,18 +13,26 @@ export type ConnectionState =
   | 'WAITING'
   | 'CONNECTING'
   | 'CONNECTED'
+  | 'RECONNECTING'
   | 'DISCONNECTED'
   | 'ERROR';
+
+export interface ReadyPacket {
+  type: 'READY';
+  role: 'HOST' | 'GUEST';
+}
 
 export interface HitPacket {
   type: 'HIT';
   rallyId: number;
   hitSeq: number;
   timestamp: number;
+  sentEpochMs: number;
   pos: Vec3Tuple;
   vel: Vec3Tuple;
   omega: Vec3Tuple;
   judgment: Exclude<HitJudgment, 'MISS'>;
+  shotType: ShotType;
   racketSide: RacketSide;
   isServe: boolean;
 }
@@ -89,6 +98,7 @@ export interface LeavePacket {
 }
 
 export type NetworkPacket =
+  | ReadyPacket
   | HitPacket
   | ServeTossPacket
   | SwingMissPacket

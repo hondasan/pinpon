@@ -34,7 +34,7 @@ export const PHYSICS_DT = 1 / 480;
 
 // タイミング判定・スイング仕様 (秒)
 export const SWING_COOLDOWN = 0.320;
-export const PERFECT_WINDOW = 0.045;
-export const GREAT_WINDOW = 0.110;
+export const PERFECT_WINDOW = 0.042;
+export const GREAT_WINDOW = 0.115;
 export const GOOD_WINDOW = 0.180;
 export const SERVE_GOOD_WINDOW = 0.220;
